@@ -566,7 +566,8 @@ class BaseGaapFluxMixin:
             targetSigma = scalingFactor*psfSigma
             # If this target PSF is bound to fail for all apertures,
             # set the flags and move on without PSF Gaussianization.
-            if self._isAllFailure(measRecord, scalingFactor, targetSigma):
+            if self._isAllFailure(measRecord, scalingFactor, targetSigma,
+                                  wcs.getPixelScale(center).asArcseconds()):
                 continue
 
             stampSize = self.config._modelPsfDimension
@@ -676,7 +677,7 @@ class BaseGaapFluxMixin:
                 baseName = self.ConfigClass._getGaapResultName(scalingFactor, sigma, self.name)
                 self._setFlag(measRecord, baseName)
 
-    def _isAllFailure(self, measRecord, scalingFactor, targetSigma) -> bool:
+    def _isAllFailure(self, measRecord, scalingFactor, targetSigma, pixelScale) -> bool:
         """Check if all measurements would result in failure.
 
         If all of the pre-seeing apertures are smaller than size of the
@@ -693,6 +694,8 @@ class BaseGaapFluxMixin:
             The multiplicative factor by which the seeing is scaled.
         targetSigma : `float`
             Sigma (in pixels) of the target circular Gaussian PSF.
+        pixelScale : `float`
+            Pixel scale in arcseconds.
 
         Returns
         -------
@@ -706,7 +709,7 @@ class BaseGaapFluxMixin:
         if self.config.doPsfPhotometry:
             return False
 
-        allFailure = targetSigma >= max(self.config.sigmas)
+        allFailure = targetSigma*pixelScale >= max(self.config.sigmas)
         # If measurements would fail on all circular apertures, and if
         # optimal elliptical aperture is used, check if that would also fail.
         if self.config.doOptimalPhotometry and allFailure:

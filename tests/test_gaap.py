@@ -465,6 +465,28 @@ class GaapFluxTestCase(lsst.meas.base.tests.AlgorithmTestCase, lsst.utils.tests.
         self.assertTrue(record[algName + "_flag_edge"])
         self.assertFalse(record[algName + "_flag"])
 
+    def testAllFailure(self):
+        """Test that only a PSF that is larger than all apertures prevents the
+        Gaussianization.
+        """
+        scale = 0.2
+        exposure, center = makeGalaxyExposure(scale*geom.arcseconds, psfSigma=2., galSigma=0.001)
+        for sigmas, expected in (([0.7, 1.0], False), ([0.4, 0.45], True)):
+            with self.subTest(sigmas=sigmas):
+                config = lsst.meas.extensions.gaap.SingleFrameGaapFluxConfig(
+                    sigmas=sigmas, scalingFactors=[1.15], doOptimalPhotometry=False)
+                algorithm, schema = self.makeAlgorithm(config)
+                record = afwTable.SourceCatalog(schema).addNew()
+                record.set(record.schema["slot_Centroid_x"].asKey(), center.x)
+                record.set(record.schema["slot_Centroid_y"].asKey(), center.y)
+                record.setFootprint(afwDetection.Footprint(afwGeom.SpanSet(exposure.getBBox())))
+                algorithm.measure(record, exposure)
+                for sigma in sigmas:
+                    baseName = config._getGaapResultName(1.15, sigma, "ext_gaap_GaapFlux")
+                    self.assertEqual(record[baseName + "_flag_bigPsf"], expected)
+                    if not expected:
+                        self.assertFloatsAlmostEqual(record[baseName + "_instFlux"], 1000., rtol=0.01)
+
     def recordPsfShape(self, catalog) -> None:
         """Record PSF shapes under the appropriate fields in ``catalog``.
 
