@@ -487,6 +487,51 @@ class GaapFluxTestCase(lsst.meas.base.tests.AlgorithmTestCase, lsst.utils.tests.
                     if not expected:
                         self.assertFloatsAlmostEqual(record[baseName + "_instFlux"], 1000., rtol=0.01)
 
+    def testNarrowAperture(self):
+        """Test apertures that are only just larger than the target PSF.
+
+        They must be flagged if they are too narrow to be measured, and must
+        not prevent the measurement in the larger apertures.
+        """
+        scale = 0.2*geom.arcseconds
+        sigmas = [0.5, 0.7, 1.0]
+        algName = "ext_gaap_GaapFlux"
+        config = measBase.SingleFrameMeasurementTask.ConfigClass()
+        config.plugins.names = ["base_SdssCentroid", "base_SdssShape", algName]
+        for slot in ("psfFlux", "apFlux", "gaussianFlux", "modelFlux", "calibFlux", "psfShape"):
+            setattr(config.slots, slot, None)
+        config.doReplaceWithNoise = False
+        config.plugins[algName].sigmas = sigmas
+        config.plugins[algName].scalingFactors = [1.15]
+        config.plugins[algName].doOptimalPhotometry = False
+        limit = sigmas[0]/scale.asArcseconds()/1.15
+        flagged = []
+        for step in (-1e-3, 0.0, 1e-6, 2e-5, 1e-4, 1e-3, 3e-3, 0.01, 0.02, 0.03, 0.1):
+            exposure, center = makeGalaxyExposure(scale, limit*(1 - step), 1000., galSigma=0.001)
+            schema = afwTable.SourceTable.makeMinimalSchema()
+            task = measBase.SingleFrameMeasurementTask(config=config, schema=schema)
+            catalog = afwTable.SourceCatalog(schema)
+            record = catalog.addNew()
+            footprint = afwDetection.Footprint(afwGeom.SpanSet(exposure.getBBox()))
+            footprint.addPeak(center.x, center.y, exposure.image[geom.Point2I(center)])
+            record.setFootprint(footprint)
+            task.run(catalog, exposure)
+            with self.subTest(step=step):
+                self.assertFalse(record[algName + "_flag"])
+                for sigma in sigmas[1:]:
+                    baseName = config.plugins[algName]._getGaapResultName(1.15, sigma, algName)
+                    self.assertFalse(record[baseName + "_flag"])
+                    self.assertFloatsAlmostEqual(record[baseName + "_instFlux"], 1000., rtol=0.01)
+                baseName = config.plugins[algName]._getGaapResultName(1.15, sigmas[0], algName)
+                self.assertEqual(record[baseName + "_flag"], record[baseName + "_flag_bigPsf"])
+                if record[baseName + "_flag"]:
+                    flagged.append(step)
+                else:
+                    self.assertFloatsAlmostEqual(record[baseName + "_instFlux"], 1000., rtol=0.05)
+                    self.assertGreater(record[baseName + "_instFluxErr"], 5.)
+        # Only apertures with a sigma of less than 0.15 pixels are flagged.
+        self.assertEqual(flagged, [-1e-3, 0.0, 1e-6, 2e-5, 1e-4, 1e-3])
+
     def recordPsfShape(self, catalog) -> None:
         """Record PSF shapes under the appropriate fields in ``catalog``.
 

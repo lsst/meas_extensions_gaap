@@ -266,6 +266,12 @@ class BaseGaapFluxMixin:
         Raised if the Exposure does not contain a PSF model.
     """
 
+    # Sigma of the minor axis, in pixels, of the narrowest aperture that is
+    # measured. ``computeFixedMomentsFlux`` samples a narrow aperture every
+    # quarter of a pixel, which gives its area to better than 1% from this
+    # width on. Much narrower apertures can miss all samples.
+    _minApertureSigma = 0.15
+
     ConfigClass = BaseGaapFluxConfig
     hasLogName = True
 
@@ -472,6 +478,12 @@ class BaseGaapFluxMixin:
             The multiplication factor by which the measured flux has to be
             scaled. If `None` or unspecified, the pre-factor in Eq. A16
             of Kuijken et al. (2015) is computed and applied.
+
+        Notes
+        -----
+        If ``fluxScaling`` is not specified and ``aperShape`` is not a valid
+        quadrupole or is too narrow to be measured, the ``bigPsf`` flag is set
+        and no flux is measured.
         """
         if fluxScaling is None:
             # Calculate the pre-factor in Eq. A16 of Kuijken et al. (2015)
@@ -483,6 +495,9 @@ class BaseGaapFluxMixin:
                 preseeingShape = aperShape.convolve(exposure.getPsf().computeShape(center))
                 fluxScaling = 0.5*preseeingShape.getArea()/aperShape.getArea()
             except (InvalidParameterError, ZeroDivisionError):
+                self._setFlag(measRecord, baseName, "bigPsf")
+                return
+            if afwGeom.ellipses.Axes(aperShape).getB() < self._minApertureSigma:
                 self._setFlag(measRecord, baseName, "bigPsf")
                 return
 
